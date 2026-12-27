@@ -1,0 +1,74 @@
+"""Stage 4: Read-only FastAPI server over gold.duckdb with strict k >= 10 suppression."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import duckdb
+from fastapi import FastAPI, HTTPException, Query
+
+from src import queries
+
+DEFAULT_GOLD_DB = Path(os.environ.get("GOLD_DB_PATH", "gold.duckdb"))
+
+
+def create_app(gold_db_path: Path | None = None) -> FastAPI:
+    """Create a FastAPI app bound read-only to gold.duckdb."""
+    db_path = Path(gold_db_path) if gold_db_path is not None else DEFAULT_GOLD_DB
+
+    app = FastAPI(
+        title="Mini Clinical Data Platform API",
+        description="Count-only privacy-preserving research API over de-identified gold.duckdb (k >= 10).",
+        version="1.0.0",
+    )
+    app.state.gold_db_path = db_path
+
+    def _open_gold_readonly() -> duckdb.DuckDBPyConnection:
+        target: Path = app.state.gold_db_path
+        if not target.is_file():
+            raise HTTPException(
+                status_code=503,
+                detail="Gold database not found. Run run_pipeline.py first.",
+            )
+        return duckdb.connect(str(target), read_only=True)
+
+    def _run_suppressed(fn, *args, **kwargs) -> dict[str, int]:
+        conn = _open_gold_readonly()
+        try:
+            count = fn(conn, *args, **kwargs)
+        except queries.SuppressedResultError as exc:
+            # HTTP 403 with zero numeric count leaked
+            raise HTTPException(status_code=403, detail="Suppressed by k-anonymity policy.") from exc
+        finally:
+            conn.close()
+        return {"count": count}
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/research/t2d-metformin-hba1c")
+    def research_t2d_metformin_hba1c() -> dict[str, int]:
+        """Count adult T2D patients with HbA1c > 5.7% after first metformin start."""
+        return _run_suppressed(queries.count_t2d_metformin_hba1c)
+
+    @app.get("/count/condition")
+    def count_condition(code: str = Query(..., min_length=1, description="SNOMED condition code")) -> dict[str, int]:
+        return _run_suppressed(queries.count_by_condition, code)
+
+    @app.get("/count/medication")
+    def count_medication(drug: str = Query(..., min_length=1, description="Generic drug ingredient name")) -> dict[str, int]:
+        return _run_suppressed(queries.count_by_medication, drug)
+
+    @app.get("/count/lab")
+    def count_lab(
+        code: str = Query(..., min_length=1, description="LOINC lab code"),
+        gt: float | None = Query(None, description="Optional strict lower bound on numeric value"),
+    ) -> dict[str, int]:
+        return _run_suppressed(queries.count_by_lab, code, gt=gt)
+
+    return app
+
+
+app = create_app()
