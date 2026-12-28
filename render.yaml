@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: mini-clinical-data-platform
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: GOLD_DB_PATH
+        value: /data/gold.duckdb
+      - key: GOLD_DB_URL
+        value: https://huggingface.co/spaces/SachinXAS/mini-clinical-data-platform/resolve/main/gold.duckdb
+      - key: HF_TOKEN
+        sync: false
+      - key: API_KEY
+        sync: false
+      - key: PRIVACY_MODE
+        value: hardened
+      - key: API_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: LOG_LEVEL
+        value: INFO
