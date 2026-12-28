@@ -1118,23 +1118,50 @@
           const pDup = (r.duplicate_rows / denom) * 100;
 
           const tr = document.createElement("tr");
-          tr.innerHTML = `
-            <td>
-              <div class="mono" style="font-weight: 600;">${r.source_file}</div>
-              <div class="stack-bar" title="Silver ${pSil.toFixed(1)}% · Text ${pTxt.toFixed(1)}% · Rejected ${pRej.toFixed(1)}% · Dup ${pDup.toFixed(1)}%">
-                <div class="seg-silver" style="width:${pSil}%"></div>
-                <div class="seg-text" style="width:${pTxt}%"></div>
-                <div class="seg-rejected" style="width:${pRej}%"></div>
-                <div class="seg-dup" style="width:${pDup}%"></div>
-              </div>
-            </td>
-            <td class="num">${fmt(r.source_rows)}</td>
-            <td class="num">${fmt(r.silver_rows)}</td>
-            <td class="num">${fmt(r.rejected_rows)}</td>
-            <td class="num">${fmt(r.duplicate_rows)}</td>
-            <td class="num">${fmt(r.excluded_text_rows)}</td>
-            <td><span class="badge ${r.balanced ? "badge-ok" : "badge-err"}">${r.balanced ? "Balanced" : "Mismatch"}</span></td>
-          `;
+
+          const tdFile = document.createElement("td");
+          const fileName = document.createElement("div");
+          fileName.className = "mono";
+          fileName.style.fontWeight = "600";
+          fileName.textContent = r.source_file;
+          const bar = document.createElement("div");
+          bar.className = "stack-bar";
+          bar.title = `Silver ${pSil.toFixed(1)}% · Text ${pTxt.toFixed(1)}% · Rejected ${pRej.toFixed(1)}% · Dup ${pDup.toFixed(1)}%`;
+          for (const [cls, pct] of [
+            ["seg-silver", pSil],
+            ["seg-text", pTxt],
+            ["seg-rejected", pRej],
+            ["seg-dup", pDup],
+          ]) {
+            const seg = document.createElement("div");
+            seg.className = cls;
+            seg.style.width = pct + "%";
+            bar.appendChild(seg);
+          }
+          tdFile.append(fileName, bar);
+
+          const makeNum = (val) => {
+            const td = document.createElement("td");
+            td.className = "num";
+            td.textContent = fmt(val);
+            return td;
+          };
+
+          const tdStatus = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = "badge " + (r.balanced ? "badge-ok" : "badge-err");
+          badge.textContent = r.balanced ? "Balanced" : "Mismatch";
+          tdStatus.appendChild(badge);
+
+          tr.append(
+            tdFile,
+            makeNum(r.source_rows),
+            makeNum(r.silver_rows),
+            makeNum(r.rejected_rows),
+            makeNum(r.duplicate_rows),
+            makeNum(r.excluded_text_rows),
+            tdStatus
+          );
           acctBody.appendChild(tr);
         }
 
@@ -1145,15 +1172,26 @@
 
         transBody.innerHTML = "";
         if (!data.transformation_log.length) {
-          transBody.innerHTML = '<tr><td colspan="3" style="color: var(--muted);">No cleaning rules triggered.</td></tr>';
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 3;
+          td.style.color = "var(--muted)";
+          td.textContent = "No cleaning rules triggered.";
+          tr.appendChild(td);
+          transBody.appendChild(tr);
         } else {
           for (const t of data.transformation_log) {
             const tr = document.createElement("tr");
-            tr.innerHTML = `
-              <td class="mono">${t.file}</td>
-              <td class="mono">${t.rule}</td>
-              <td class="num">${fmt(t.rows_affected)}</td>
-            `;
+            const tdF = document.createElement("td");
+            tdF.className = "mono";
+            tdF.textContent = t.file;
+            const tdR = document.createElement("td");
+            tdR.className = "mono";
+            tdR.textContent = t.rule;
+            const tdN = document.createElement("td");
+            tdN.className = "num";
+            tdN.textContent = fmt(t.rows_affected);
+            tr.append(tdF, tdR, tdN);
             transBody.appendChild(tr);
           }
         }

@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 
 import duckdb
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from src import queries
 
@@ -26,6 +26,27 @@ def create_app(gold_db_path: Path | None = None) -> FastAPI:
     )
     app.state.gold_db_path = db_path
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "script-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'"
+        )
+        return response
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(status_code=500, content={"detail": "Internal server error."})
+
     def _open_gold_readonly() -> duckdb.DuckDBPyConnection:
         target: Path = app.state.gold_db_path
         if not target.is_file():
@@ -42,6 +63,8 @@ def create_app(gold_db_path: Path | None = None) -> FastAPI:
         except queries.SuppressedResultError as exc:
             # HTTP 403 with zero numeric count leaked
             raise HTTPException(status_code=403, detail="Suppressed by k-anonymity policy.") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             conn.close()
         return {"count": count}
@@ -55,6 +78,11 @@ def create_app(gold_db_path: Path | None = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, str]:
+        conn = _open_gold_readonly()
+        try:
+            conn.execute("SELECT 1").fetchone()
+        finally:
+            conn.close()
         return {"status": "ok"}
 
     @app.get("/meta/summary")
@@ -105,16 +133,20 @@ def create_app(gold_db_path: Path | None = None) -> FastAPI:
         return _run_suppressed(queries.count_t2d_metformin_hba1c)
 
     @app.get("/count/condition")
-    def count_condition(code: str = Query(..., min_length=1, description="SNOMED condition code")) -> dict[str, int]:
+    def count_condition(
+        code: str = Query(..., min_length=1, max_length=64, description="SNOMED condition code"),
+    ) -> dict[str, int]:
         return _run_suppressed(queries.count_by_condition, code)
 
     @app.get("/count/medication")
-    def count_medication(drug: str = Query(..., min_length=1, description="Generic drug ingredient name")) -> dict[str, int]:
+    def count_medication(
+        drug: str = Query(..., min_length=1, max_length=128, description="Generic drug ingredient name"),
+    ) -> dict[str, int]:
         return _run_suppressed(queries.count_by_medication, drug)
 
     @app.get("/count/lab")
     def count_lab(
-        code: str = Query(..., min_length=1, description="LOINC lab code"),
+        code: str = Query(..., min_length=1, max_length=64, description="LOINC lab code"),
         gt: float | None = Query(None, description="Optional strict lower bound on numeric value"),
     ) -> dict[str, int]:
         return _run_suppressed(queries.count_by_lab, code, gt=gt)

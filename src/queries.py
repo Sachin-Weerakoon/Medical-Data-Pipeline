@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import duckdb
 
 K_ANONYMITY_THRESHOLD = 10
@@ -85,14 +86,20 @@ def count_by_condition(
     return enforce_k_anonymity(int(cnt), k=k)
 
 
+def _escape_like(term: str) -> str:
+    """Escape LIKE wildcards so caller input is matched literally."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def count_by_medication(
     conn: duckdb.DuckDBPyConnection,
     drug: str,
     k: int = K_ANONYMITY_THRESHOLD,
 ) -> int:
-    pattern = f"%{drug.strip().lower()}%"
+    cleaned = _escape_like(drug.strip().lower())
+    pattern = f"%{cleaned}%"
     cnt = conn.execute(
-        "SELECT COUNT(DISTINCT patient_token) FROM gold_medications WHERE LOWER(generic_ingredients) LIKE ?",
+        "SELECT COUNT(DISTINCT patient_token) FROM gold_medications WHERE LOWER(generic_ingredients) LIKE ? ESCAPE '\\'",
         [pattern],
     ).fetchone()[0]
     return enforce_k_anonymity(int(cnt), k=k)
@@ -110,8 +117,11 @@ def count_by_lab(
             [code.strip()],
         ).fetchone()[0]
     else:
+        val = float(gt)
+        if not math.isfinite(val):
+            raise ValueError("Threshold 'gt' must be a finite number.")
         cnt = conn.execute(
             "SELECT COUNT(DISTINCT patient_token) FROM gold_observations WHERE code = ? AND value > ?",
-            [code.strip(), float(gt)],
+            [code.strip(), val],
         ).fetchone()[0]
     return enforce_k_anonymity(int(cnt), k=k)

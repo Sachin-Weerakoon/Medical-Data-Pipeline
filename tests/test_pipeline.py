@@ -305,3 +305,37 @@ def test_dashboard_and_meta_summary_endpoints(synth_env) -> None:
         assert sid not in meta_text
     for sname in synth_env["meta"]["sentinel_names"]:
         assert sname not in meta_text
+
+
+def test_security_headers_and_injection_hardening(synth_env, tmp_path: Path) -> None:
+    """Security headers present; SQLi, LIKE wildcards, non-finite floats, and missing DB handled safely."""
+    app = create_app(synth_env["gold_db"])
+    client = TestClient(app)
+
+    r_html = client.get("/")
+    assert r_html.status_code == 200
+    assert r_html.headers.get("x-content-type-options") == "nosniff"
+    assert r_html.headers.get("x-frame-options") == "DENY"
+    assert r_html.headers.get("referrer-policy") == "no-referrer"
+    assert r_html.headers.get("cache-control") == "no-store"
+    assert "frame-ancestors 'none'" in r_html.headers.get("content-security-policy", "")
+
+    # SQL injection attempt returns 403 (parameterized SQL matches 0 rows, suppressed)
+    r_sqli = client.get("/count/condition", params={"code": "' OR 1=1 --"})
+    assert r_sqli.status_code == 403
+
+    # LIKE wildcard abuse must NOT match all patients
+    assert client.get("/count/medication", params={"drug": "%"}).status_code == 403
+    assert client.get("/count/medication", params={"drug": "_"}).status_code == 403
+
+    # Non-finite floats rejected cleanly
+    assert client.get("/count/lab", params={"code": "4548-4", "gt": "nan"}).status_code == 400
+    assert client.get("/count/lab", params={"code": "4548-4", "gt": "inf"}).status_code == 400
+
+    # Oversized input rejected by query validator
+    assert client.get("/count/condition", params={"code": "A" * 100}).status_code == 422
+
+    # Missing gold.duckdb causes /health readiness check to return 503
+    missing_app = create_app(tmp_path / "does_not_exist.duckdb")
+    missing_client = TestClient(missing_app)
+    assert missing_client.get("/health").status_code == 503

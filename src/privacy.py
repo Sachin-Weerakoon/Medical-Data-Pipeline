@@ -28,6 +28,10 @@ def load_or_create_key(key_path: Path = DEFAULT_KEY_FILE) -> bytes:
 
     key_text = secrets.token_hex(32)
     key_path.write_text(key_text, encoding="utf-8")
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
     return key_text.encode("utf-8")
 
 
