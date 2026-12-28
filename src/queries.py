@@ -24,6 +24,14 @@ def enforce_k_anonymity(count: int, k: int = K_ANONYMITY_THRESHOLD) -> int:
     return int(count)
 
 
+def _clean_term(value: str, field_name: str) -> str:
+    """Trim and reject blank query terms (whitespace-only input is a client error)."""
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError(f"Query parameter '{field_name}' must not be blank.")
+    return cleaned
+
+
 def raw_count_t2d_metformin_hba1c(conn: duckdb.DuckDBPyConnection) -> int:
     """Raw cohort count for the hackathon research question (internal use only).
 
@@ -79,9 +87,10 @@ def count_by_condition(
     code: str,
     k: int = K_ANONYMITY_THRESHOLD,
 ) -> int:
+    cleaned = _clean_term(code, "code")
     cnt = conn.execute(
         "SELECT COUNT(DISTINCT patient_token) FROM gold_conditions WHERE code = ?",
-        [code.strip()],
+        [cleaned],
     ).fetchone()[0]
     return enforce_k_anonymity(int(cnt), k=k)
 
@@ -96,7 +105,8 @@ def count_by_medication(
     drug: str,
     k: int = K_ANONYMITY_THRESHOLD,
 ) -> int:
-    cleaned = _escape_like(drug.strip().lower())
+    term = _clean_term(drug, "drug").lower()
+    cleaned = _escape_like(term)
     pattern = f"%{cleaned}%"
     cnt = conn.execute(
         "SELECT COUNT(DISTINCT patient_token) FROM gold_medications WHERE LOWER(generic_ingredients) LIKE ? ESCAPE '\\'",
@@ -111,10 +121,11 @@ def count_by_lab(
     gt: float | None = None,
     k: int = K_ANONYMITY_THRESHOLD,
 ) -> int:
+    cleaned = _clean_term(code, "code")
     if gt is None:
         cnt = conn.execute(
             "SELECT COUNT(DISTINCT patient_token) FROM gold_observations WHERE code = ?",
-            [code.strip()],
+            [cleaned],
         ).fetchone()[0]
     else:
         val = float(gt)
@@ -122,6 +133,6 @@ def count_by_lab(
             raise ValueError("Threshold 'gt' must be a finite number.")
         cnt = conn.execute(
             "SELECT COUNT(DISTINCT patient_token) FROM gold_observations WHERE code = ? AND value > ?",
-            [code.strip(), val],
+            [cleaned, val],
         ).fetchone()[0]
     return enforce_k_anonymity(int(cnt), k=k)

@@ -11,7 +11,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from run_pipeline import run_pipeline
+from src import queries
 from src.api import create_app
+from src.manifest import (
+    compute_manifest_hash,
+    hash_file_sha256,
+    read_manifest,
+    verify_manifest,
+)
+from src.privacy import load_or_create_key
 from tests.generate_bad_data import generate_synthetic_dataset
 
 
@@ -339,3 +347,305 @@ def test_security_headers_and_injection_hardening(synth_env, tmp_path: Path) -> 
     missing_app = create_app(tmp_path / "does_not_exist.duckdb")
     missing_client = TestClient(missing_app)
     assert missing_client.get("/health").status_code == 503
+
+def test_removed_rows_audit_is_per_row_and_safe(synth_env) -> None:
+    """Every duplicate/text-excluded row has an audited disposition with no PII in safe_detail."""
+    work_conn = duckdb.connect(str(synth_env["work_db"]), read_only=True)
+    try:
+        removed = work_conn.execute(
+            "SELECT source_file, row_num, reason, safe_detail FROM audit_removed_rows"
+        ).fetchall()
+    finally:
+        work_conn.close()
+
+    assert removed, "expected per-row removal audit entries"
+    assert all(int(row[1]) > 0 for row in removed)
+    assert any(r[0] == "conditions.csv" and r[2] == "exact_duplicate" for r in removed)
+    assert any(r[0] == "observations.csv" and r[2] == "excluded_non_numeric_text" for r in removed)
+
+    details = " ".join(str(r[3]) for r in removed)
+    for sid in synth_env["meta"]["sentinel_ids"]:
+        assert sid not in details
+    for sname in synth_env["meta"]["sentinel_names"]:
+        assert sname not in details
+    assert re.search(r"\b\d{3}-\d{2}-\d{4}\b", details) is None
+
+    gold_conn = duckdb.connect(str(synth_env["gold_db"]), read_only=True)
+    try:
+        gold_removed = gold_conn.execute("SELECT COUNT(*) FROM audit_removed_rows").fetchone()[0]
+    finally:
+        gold_conn.close()
+    assert gold_removed == len(removed)
+
+
+def test_atomic_pipeline_preserves_existing_dbs_on_failure(tmp_path: Path) -> None:
+    """A failed run must not overwrite or delete previously published databases."""
+    work_db = tmp_path / "work.duckdb"
+    gold_db = tmp_path / "gold.duckdb"
+    work_db.write_bytes(b"existing-work-db")
+    gold_db.write_bytes(b"existing-gold-db")
+
+    with pytest.raises(FileNotFoundError):
+        run_pipeline(
+            data_dir=tmp_path / "missing-data",
+            work_db_path=work_db,
+            gold_db_path=gold_db,
+            key_path=tmp_path / ".pseudonym_key",
+        )
+
+    assert work_db.read_bytes() == b"existing-work-db"
+    assert gold_db.read_bytes() == b"existing-gold-db"
+    assert list(tmp_path.glob(".*.tmp.duckdb")) == []
+
+
+def test_api_key_authentication_and_health_exemption(synth_env) -> None:
+    """Optional API key protects data endpoints with constant-time check; /health stays open."""
+    app = create_app(synth_env["gold_db"], api_key="test-secret-key", rate_limit_per_minute=0)
+    client = TestClient(app)
+
+    assert client.get("/health").status_code == 200
+    assert client.get("/").status_code == 200
+
+    r_missing = client.get("/research/t2d-metformin-hba1c")
+    assert r_missing.status_code == 401
+    assert r_missing.headers.get("www-authenticate") == "ApiKey"
+    assert "x-request-id" in r_missing.headers
+
+    r_wrong = client.get(
+        "/research/t2d-metformin-hba1c", headers={"X-API-Key": "wrong-key"}
+    )
+    assert r_wrong.status_code == 401
+
+    r_ok = client.get(
+        "/research/t2d-metformin-hba1c", headers={"X-API-Key": "test-secret-key"}
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json() == {"count": 12}
+
+    r_count = client.get(
+        "/count/condition", params={"code": "44054006"}, headers={"X-API-Key": "test-secret-key"}
+    )
+    assert r_count.status_code == 200
+
+
+def test_rate_limit_returns_429_with_retry_after(synth_env) -> None:
+    """Protected endpoints enforce a configurable per-minute request limit."""
+    app = create_app(synth_env["gold_db"], rate_limit_per_minute=3)
+    client = TestClient(app)
+
+    for _ in range(3):
+        assert client.get("/count/condition", params={"code": "44054006"}).status_code == 200
+
+    r_limited = client.get("/count/condition", params={"code": "44054006"})
+    assert r_limited.status_code == 429
+    assert int(r_limited.headers.get("retry-after", "0")) >= 1
+    assert r_limited.json() == {"detail": "Rate limit exceeded. Try again later."}
+
+    # Health endpoint is exempt so orchestrators can probe the service.
+    assert client.get("/health").status_code == 200
+
+
+def test_production_headers_static_assets_and_input_validation(synth_env) -> None:
+    """Strict script CSP, external assets, request tracing, and whitespace validation work."""
+    app = create_app(synth_env["gold_db"], rate_limit_per_minute=0)
+    client = TestClient(app)
+
+    r_html = client.get("/")
+    assert r_html.status_code == 200
+    csp = r_html.headers.get("content-security-policy", "")
+    assert "script-src 'self'" in csp
+    assert "script-src 'self' 'unsafe-inline'" not in csp
+    assert "object-src 'none'" in csp
+    assert r_html.headers.get("permissions-policy") == "geolocation=(), camera=(), microphone=()"
+    assert r_html.headers.get("cross-origin-opener-policy") == "same-origin"
+    assert len(r_html.headers.get("x-request-id", "")) >= 16
+    assert "<style>" not in r_html.text
+    assert "<script>" not in r_html.text
+    assert "/static/app.js" in r_html.text
+    assert "/static/app.css" in r_html.text
+
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/app.css").status_code == 200
+
+    assert client.get("/count/condition", params={"code": "   "}).status_code == 400
+    assert client.get("/count/medication", params={"drug": "   "}).status_code == 400
+    assert client.get("/count/lab", params={"code": "   "}).status_code == 400
+
+    summary = client.get("/meta/summary")
+    assert summary.status_code == 200
+    assert "removed_row_audit" in summary.json()
+
+
+def test_tamper_evident_run_manifest_and_api(synth_env, tmp_path: Path) -> None:
+    """Manifest hashes inputs/accounting/schema, chains runs, verifies HMAC, and leaks no PII."""
+    manifest_path = tmp_path / "run_manifest.json"
+    key = load_or_create_key(synth_env["key_path"])
+    report = run_pipeline(
+        data_dir=synth_env["data_dir"],
+        work_db_path=synth_env["work_db"],
+        gold_db_path=synth_env["gold_db"],
+        key_path=synth_env["key_path"],
+        manifest_path=manifest_path,
+    )
+    first = read_manifest(manifest_path)
+    assert first is not None
+    assert verify_manifest(first, key) == {"hash_ok": True, "hmac_ok": True, "signed": True}
+    assert report["manifest_hash"] == first["manifest_hash"]
+    assert first["research_answer"] == synth_env["meta"]["expected_research_count"]
+    assert first["gold_schema_hash"]
+    assert len(first["input_files"]) == 4
+    for entry in first["input_files"]:
+        assert entry["sha256"] == hash_file_sha256(synth_env["data_dir"] / entry["filename"])
+    assert all(row["balanced"] for row in first["accounting"].values())
+
+    manifest_text = json.dumps(first)
+    for sid in synth_env["meta"]["sentinel_ids"]:
+        assert sid not in manifest_text
+    for sname in synth_env["meta"]["sentinel_names"]:
+        assert sname not in manifest_text
+    assert re.search(r"\b\d{3}-\d{2}-\d{4}\b", manifest_text) is None
+
+    client = TestClient(create_app(synth_env["gold_db"], rate_limit_per_minute=0))
+    served = client.get("/meta/manifest")
+    assert served.status_code == 200
+    assert served.json()["manifest_hash"] == first["manifest_hash"]
+    assert verify_manifest(served.json(), key)["hmac_ok"] is True
+
+    # Second run chains to previous hash; modified manifest fails verification.
+    run_pipeline(
+        data_dir=synth_env["data_dir"],
+        work_db_path=synth_env["work_db"],
+        gold_db_path=synth_env["gold_db"],
+        key_path=synth_env["key_path"],
+        manifest_path=manifest_path,
+    )
+    second = read_manifest(manifest_path)
+    assert second is not None
+    assert second["previous_manifest_hash"] == first["manifest_hash"]
+
+    tampered = dict(second)
+    tampered["research_answer"] = 999999
+    assert verify_manifest(tampered, key)["hash_ok"] is False
+    assert tampered["manifest_hash"] != compute_manifest_hash(tampered)
+
+
+def test_privacy_firewall_hardened_mode_buckets_stably(synth_env) -> None:
+    """Hardened mode returns deterministic bucketed counts; certified research stays exact."""
+    strict = TestClient(create_app(synth_env["gold_db"], rate_limit_per_minute=0))
+    hardened = TestClient(
+        create_app(
+            synth_env["gold_db"],
+            rate_limit_per_minute=0,
+            privacy_mode="hardened",
+            query_budget_per_minute=100,
+        )
+    )
+
+    exact = strict.get("/count/condition", params={"code": "44054006"}).json()["count"]
+    assert exact >= 10
+    first = hardened.get("/count/condition", params={"code": "44054006"})
+    second = hardened.get("/count/condition", params={"code": "44054006"})
+    assert first.status_code == 200
+    assert first.json() == second.json()
+    assert first.json()["count"] % 5 == 0
+    assert first.json()["count"] >= 10
+    assert first.json()["privacy"] == {
+        "mode": "hardened",
+        "k": 10,
+        "bucketed": True,
+        "bucket_size": 5,
+    }
+    assert first.headers.get("x-privacy-mode") == "hardened"
+
+    # Suppression still applies before bucketing.
+    assert hardened.get("/count/condition", params={"code": "NO-SUCH-CODE"}).status_code == 403
+
+    # Certified research endpoint remains exact and unchanged.
+    research = hardened.get("/research/t2d-metformin-hba1c")
+    assert research.status_code == 200
+    assert research.json() == {"count": 12}
+
+
+def test_privacy_firewall_budget_and_distinct_shape_limits(synth_env) -> None:
+    """Probing across many distinct shapes or over budget is blocked with Retry-After."""
+    app = create_app(
+        synth_env["gold_db"],
+        rate_limit_per_minute=0,
+        query_budget_per_minute=4,
+        query_max_distinct_shapes=1,
+    )
+    client = TestClient(app)
+
+    assert client.get("/count/medication", params={"drug": "metformin"}).status_code == 200
+    assert client.get("/count/medication", params={"drug": "metformin"}).status_code == 200
+    # Second distinct shape exceeds max_distinct_shapes=1 (both pass k >= 10).
+    blocked = client.get("/count/condition", params={"code": "44054006"})
+    assert blocked.status_code == 429
+    assert int(blocked.headers.get("retry-after", "0")) >= 1
+    assert "budget" in blocked.json()["detail"].lower()
+
+    app2 = create_app(
+        synth_env["gold_db"],
+        rate_limit_per_minute=0,
+        query_budget_per_minute=2,
+        query_max_distinct_shapes=0,
+    )
+    client2 = TestClient(app2)
+    for _ in range(2):
+        assert client2.get("/count/medication", params={"drug": "metformin"}).status_code == 200
+    assert client2.get("/count/medication", params={"drug": "metformin"}).status_code == 429
+
+
+def test_firewall_audit_logs_never_include_raw_query_values(synth_env, caplog) -> None:
+    """Structured firewall audit lines carry hashed shape/principal tokens only."""
+    app = create_app(synth_env["gold_db"], rate_limit_per_minute=0, privacy_mode="hardened")
+    client = TestClient(app)
+    sentinel = "44054006"
+
+    with caplog.at_level("INFO", logger="mini_clinical.api"):
+        assert client.get("/count/condition", params={"code": sentinel}).status_code == 200
+
+    firewall_lines = [
+        r.getMessage() for r in caplog.records if r.getMessage().startswith("firewall decision=")
+    ]
+    assert firewall_lines
+    assert all(sentinel not in line for line in firewall_lines)
+    assert all("principal=" in line and "shape=" in line for line in firewall_lines)
+
+
+def test_bucket_count_helpers() -> None:
+    """Bucket rounding enforces k and bucket size; sticky noise is deterministic."""
+    from src.privacy_firewall import bucket_count, sticky_noise
+
+    with pytest.raises(queries.SuppressedResultError):
+        bucket_count(9)
+    assert bucket_count(10, noise=0) == 10
+    assert bucket_count(12, noise=0) == 10
+    assert bucket_count(13, noise=0) == 15
+    assert bucket_count(10, noise=-2) == 10
+    key = b"test-key"
+    assert sticky_noise(key, "shape-token", "2026-12-28") == sticky_noise(
+        key, "shape-token", "2026-12-28"
+    )
+    assert abs(sticky_noise(key, "shape-token", "2026-12-28")) <= 2
+
+
+def test_privacy_contract_gate_accepts_gold_and_rejects_forbidden_column(synth_env, tmp_path: Path) -> None:
+    """Contract gate validates static controls and Gold schema allow-list."""
+    from scripts.check_privacy_contract import check_gold_db, check_static_controls, load_contract
+
+    contract = load_contract()
+    assert check_static_controls(contract) == []
+    assert check_gold_db(synth_env["gold_db"], contract) == []
+
+    tampered_db = tmp_path / "tampered_gold.duckdb"
+    tampered_db.write_bytes(synth_env["gold_db"].read_bytes())
+    conn = duckdb.connect(str(tampered_db))
+    try:
+        conn.execute("CREATE TABLE patient_ssn (patient_token VARCHAR, ssn VARCHAR)")
+    finally:
+        conn.close()
+    errors = check_gold_db(tampered_db, contract)
+    assert errors
+    assert any("patient_ssn" in e for e in errors)
+    assert any("ssn" in e.lower() for e in errors)

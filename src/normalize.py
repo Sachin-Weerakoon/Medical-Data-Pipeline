@@ -238,6 +238,18 @@ def _dedup_bronze(
     total = conn.execute(f"SELECT COUNT(*) FROM {bronze_table}").fetchone()[0]
     kept = conn.execute(f"SELECT COUNT(*) FROM {dedup_table}").fetchone()[0]
     dups = total - kept
+
+    # Per-row removal audit: record every exact-duplicate row removed, with safe metadata only.
+    conn.execute(
+        f"""
+        INSERT INTO audit_removed_rows (source_file, row_num, reason, safe_detail)
+        SELECT ?, b.row_num, 'exact_duplicate', 'duplicate_of_earlier_row'
+        FROM {bronze_table} b
+        LEFT JOIN {dedup_table} d ON b.row_num = d.row_num
+        WHERE d.row_num IS NULL
+        """,
+        [filename],
+    )
     _log_rule(conn, filename, "exact_duplicate_removed", dups)
     return dups
 
@@ -723,6 +735,17 @@ def _normalize_observations(conn: duckdb.DuckDBPyConnection, ref_date: str) -> t
     excluded_text = conn.execute(
         "SELECT COUNT(*) FROM _obs_stage WHERE _base_reject IS NULL AND _num_val IS NULL"
     ).fetchone()[0]
+    # Per-row removal audit for non-numeric text observations (safe detail = lab code only).
+    conn.execute(
+        """
+        INSERT INTO audit_removed_rows (source_file, row_num, reason, safe_detail)
+        SELECT ?, row_num, 'excluded_non_numeric_text',
+               COALESCE(NULLIF(_code, ''), '<BLANK_CODE>')
+        FROM _obs_stage
+        WHERE _base_reject IS NULL AND _num_val IS NULL
+        """,
+        [filename],
+    )
     _log_rule(conn, filename, "excluded_non_numeric_text_observation", excluded_text)
 
     # Record invalid-unit numeric observations
@@ -842,6 +865,7 @@ def normalize_silver(
             "rejected_rows": rejected_rows,
             "duplicate_rows": dups,
             "excluded_text_rows": excl_text,
+            "balanced": balanced,
         }
 
         if not balanced:
