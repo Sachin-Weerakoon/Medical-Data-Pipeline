@@ -25,6 +25,8 @@ UNIT_CONVERSIONS: dict[tuple[str, str], tuple[str, float, float]] = {
     # Body height (8302-2): canonical unit is 'cm'
     ("8302-2", "m"): ("cm", 100.0, 0.0),
     ("8302-2", "in"): ("cm", 2.54, 0.0),
+    # Globulin (10834-0): canonical unit is 'g/L'
+    ("10834-0", "g/dl"): ("g/L", 10.0, 0.0),
 }
 
 # Explicit canonical unit overrides for critical lab codes
@@ -43,6 +45,7 @@ UNIT_SYNONYMS: dict[str, str] = {
     "mmol/mol": "mmol/mol",
     "g/dl": "g/dL",
     "u/l": "U/L",
+    "[iu]/l": "U/L",
     "meq/l": "mEq/L",
     "cel": "Cel",
     "degc": "Cel",

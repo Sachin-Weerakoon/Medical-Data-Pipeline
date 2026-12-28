@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import date
 from pathlib import Path
 
@@ -21,6 +22,7 @@ def run_pipeline(
     shift_dates: bool = False,
     key_path: Path = DEFAULT_KEY_FILE,
     reference_date: date | None = None,
+    report_path: Path | None = None,
 ) -> dict[str, object]:
     """Rebuild work.duckdb (Bronze + Silver) and gold.duckdb (de-identified) from scratch."""
     # Delete and rebuild databases on each run for deterministic reruns
@@ -87,13 +89,23 @@ def run_pipeline(
     print(f"\n=== Research Answer (T2D + first metformin age>=18 + HbA1c>5.7% after start, shift_dates={shift_dates}) ===")
     print(f"  Result: {answer}")
 
-    return {
+    report = {
         "source_counts": source_counts,
         "accounting": accounting,
+        "transformation_log": [
+            {"file": f, "rule": rule, "rows_affected": int(cnt)} for f, rule, cnt in rules
+        ],
         "gold_counts": gold_counts,
+        "shift_dates": shift_dates,
         "research_answer": answer,
         "suppressed": suppressed,
     }
+    if report_path is not None:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"\nWrote aggregate-only report to: {report_path}")
+
+    return report
 
 
 def main() -> None:
@@ -104,6 +116,7 @@ def main() -> None:
     parser.add_argument("--db-path", default=Path("gold.duckdb"), type=Path, help="Path for gold.duckdb output")
     parser.add_argument("--work-db", default=Path("work.duckdb"), type=Path, help="Path for work.duckdb (Bronze/Silver)")
     parser.add_argument("--shift-dates", action="store_true", help="Apply deterministic per-patient date shifting (-180..+180 days)")
+    parser.add_argument("--report", default=None, type=Path, help="Optional path to write aggregate-only JSON run report")
     args = parser.parse_args()
 
     run_pipeline(
@@ -111,6 +124,7 @@ def main() -> None:
         work_db_path=args.work_db,
         gold_db_path=args.db_path,
         shift_dates=args.shift_dates,
+        report_path=args.report,
     )
 
 

@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main, Dev]
+  pull_request:
+    branches: [main, Dev]
+
+jobs:
+  test-and-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check no data, DBs, secrets, or archives are tracked
+        run: |
+          if git ls-files | grep -E '\.(csv|duckdb|duckdb\.wal|zip|tar\.gz)$|^\.pseudonym_key$|^\.env'; then
+            echo "ERROR: Forbidden data/DB/secret file tracked in git!"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pytest suite
+        run: pytest -v

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 import duckdb
@@ -189,3 +191,94 @@ def test_no_pii_or_original_ids_in_gold_or_api(synth_env) -> None:
         assert sid not in resp
     for sname in synth_env["meta"]["sentinel_names"]:
         assert sname not in resp
+
+
+def test_extended_edge_cases_and_unit_recovery(synth_env) -> None:
+    """Conflicting IDs, future dates, pre-birth dates, bad STOP, and recoverable units handled accurately."""
+    work_conn = duckdb.connect(str(synth_env["work_db"]), read_only=True)
+    try:
+        reasons = {
+            r[0]: r[1]
+            for r in work_conn.execute(
+                "SELECT reason, COUNT(*) FROM audit_rejected_rows GROUP BY reason"
+            ).fetchall()
+        }
+        assert reasons.get("conflicting_duplicate_patient_id", 0) == 2
+        assert reasons.get("future_date", 0) >= 1
+        assert reasons.get("date_before_birth", 0) >= 1
+
+        bad_stop_logged = work_conn.execute(
+            "SELECT rows_affected FROM transformation_log WHERE file = 'conditions.csv' AND rule = 'invalid_stop_cleared_to_null'"
+        ).fetchone()
+        assert bad_stop_logged is not None and bad_stop_logged[0] == 1
+
+        # Row retained with stop_date cleared to NULL
+        bad_stop_row = work_conn.execute(
+            "SELECT stop_date FROM silver_conditions WHERE code = '123458'"
+        ).fetchone()
+        assert bad_stop_row is not None and bad_stop_row[0] is None
+    finally:
+        work_conn.close()
+
+    gold_conn = duckdb.connect(str(synth_env["gold_db"]), read_only=True)
+    try:
+        # 10834-0 g/dL (3.2) converted to g/L (32.0)
+        glob_vals = sorted(
+            r[0] for r in gold_conn.execute(
+                "SELECT value FROM gold_observations WHERE code = '10834-0' AND unit = 'g/L'"
+            ).fetchall()
+        )
+        assert glob_vals == pytest.approx([30.0, 32.0])
+
+        # 6768-6 [iU]/L normalized to U/L synonym
+        alp_vals = sorted(
+            r[0] for r in gold_conn.execute(
+                "SELECT value FROM gold_observations WHERE code = '6768-6' AND unit = 'U/L'"
+            ).fetchall()
+        )
+        assert alp_vals == pytest.approx([70.0, 75.0])
+    finally:
+        gold_conn.close()
+
+
+def test_audit_log_contains_no_pii_patterns(synth_env) -> None:
+    """Regex scan ensures audit_rejected_rows never contains SSNs, names, or original IDs."""
+    conn = duckdb.connect(str(synth_env["work_db"]), read_only=True)
+    try:
+        details = " ".join(
+            str(r[0]) for r in conn.execute("SELECT safe_detail FROM audit_rejected_rows").fetchall()
+            if r[0] is not None
+        )
+    finally:
+        conn.close()
+
+    assert re.search(r"\b\d{3}-\d{2}-\d{4}\b", details) is None
+    for sid in synth_env["meta"]["sentinel_ids"]:
+        assert sid not in details
+    for sname in synth_env["meta"]["sentinel_names"]:
+        assert sname not in details
+
+
+def test_json_report_export_is_aggregate_only(tmp_path: Path) -> None:
+    """--report writes aggregate-only JSON with zero PII or original IDs."""
+    data_dir = tmp_path / "data"
+    meta = generate_synthetic_dataset(data_dir)
+    report_path = tmp_path / "run_report.json"
+
+    run_pipeline(
+        data_dir=data_dir,
+        work_db_path=tmp_path / "work.duckdb",
+        gold_db_path=tmp_path / "gold.duckdb",
+        key_path=tmp_path / ".pseudonym_key",
+        report_path=report_path,
+    )
+    assert report_path.is_file()
+    raw_text = report_path.read_text(encoding="utf-8")
+    parsed = json.loads(raw_text)
+    assert parsed["research_answer"] == meta["expected_research_count"]
+    assert parsed["suppressed"] is False
+
+    for sid in meta["sentinel_ids"]:
+        assert sid not in raw_text
+    for sname in meta["sentinel_names"]:
+        assert sname not in raw_text

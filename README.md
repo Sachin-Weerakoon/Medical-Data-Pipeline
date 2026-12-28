@@ -29,6 +29,13 @@ python run_pipeline.py --data-dir /path/to/coherent-clinical-data-csv --shift-da
 Optional flags:
 - `--work-db PATH` (default: `work.duckdb` — holds Bronze & Silver with PII)
 - `--db-path PATH` (default: `gold.duckdb` — holds de-identified Gold layer only)
+- `--report PATH` (optional: write an aggregate-only JSON run report)
+
+## Safe Zip Packaging (No Data, DBs, or Keys)
+
+```powershell
+git archive -o submission.zip HEAD
+```
 
 ## Profile Raw CSVs (Aggregates Only, Zero PII)
 
