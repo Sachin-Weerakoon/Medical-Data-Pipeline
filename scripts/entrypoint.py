@@ -18,7 +18,14 @@ def ensure_gold_db(path: Path) -> None:
     url = os.environ.get("GOLD_DB_URL", "").strip()
     if url:
         print("[entrypoint] Downloading Gold DB from GOLD_DB_URL...", flush=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "mini-clinical-platform"})
+        headers = {"User-Agent": "mini-clinical-platform"}
+        auth = os.environ.get("GOLD_DB_URL_AUTH", "").strip()
+        if auth:
+            headers["Authorization"] = auth
+        token = os.environ.get("HF_TOKEN", "").strip()
+        if token and "huggingface.co" in url and "Authorization" not in headers:
+            headers["Authorization"] = f"Bearer {token}"
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=120) as resp, path.open("wb") as f:
             while True:
                 chunk = resp.read(1024 * 1024)
