@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main, Dev]
+  pull_request:
+    branches: [main, Dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check no data, DBs, secrets, or archives are tracked
+        run: |
+          if git ls-files | grep -E '\.(csv|duckdb|duckdb\.wal|zip|tar\.gz)$|^\.pseudonym_key$|^\.env'; then
+            echo "ERROR: Forbidden data/DB/secret file tracked in git!"
+            exit 1
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Byte-compile source and tests
+        run: python -m compileall -q src scripts tests run_pipeline.py
+
+      - name: Enforce privacy contract (static controls)
+        run: python scripts/check_privacy_contract.py
+
+      - name: Run pytest suite
+        run: python -m pytest -q

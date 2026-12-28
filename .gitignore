@@ -4,6 +4,7 @@
 *.duckdb.wal
 *.zip
 *.tar.gz
+run_manifest.json
 data/
 output/
 

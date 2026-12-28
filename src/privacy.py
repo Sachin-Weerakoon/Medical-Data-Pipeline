@@ -28,6 +28,10 @@ def load_or_create_key(key_path: Path = DEFAULT_KEY_FILE) -> bytes:
 
     key_text = secrets.token_hex(32)
     key_path.write_text(key_text, encoding="utf-8")
+    try:
+        os.chmod(key_path, 0o600)
+    except OSError:
+        pass
     return key_text.encode("utf-8")
 
 
@@ -185,7 +189,23 @@ def build_gold(
         FROM audit_rejected_rows
         """
     )
-
+    work_conn.execute(
+        """
+        CREATE OR REPLACE TABLE gold_out.audit_removed_rows AS
+        SELECT source_file, row_num, reason, safe_detail
+        FROM audit_removed_rows
+        """
+    )
+    work_conn.execute(
+        """
+        CREATE OR REPLACE TABLE gold_out.run_manifest (
+            manifest_json VARCHAR,
+            manifest_hash VARCHAR,
+            manifest_hmac VARCHAR,
+            created_at_utc VARCHAR
+        )
+        """
+    )
     counts = {
         "gold_patients": work_conn.execute("SELECT COUNT(*) FROM gold_out.gold_patients").fetchone()[0],
         "gold_conditions": work_conn.execute("SELECT COUNT(*) FROM gold_out.gold_conditions").fetchone()[0],

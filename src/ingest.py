@@ -97,6 +97,16 @@ def init_audit_tables(conn: duckdb.DuckDBPyConnection) -> None:
     )
     conn.execute(
         """
+        CREATE TABLE IF NOT EXISTS audit_removed_rows (
+            source_file VARCHAR,
+            row_num BIGINT,
+            reason VARCHAR,
+            safe_detail VARCHAR
+        )
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS source_file_counts (
             source_file VARCHAR PRIMARY KEY,
             bronze_rows BIGINT,

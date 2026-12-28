@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini Clinical Data Platform — Research Console</title>
+  <link rel=stylesheet href=/static/app.css />
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon">CP</div>
+        <div>
+          <h1>Mini Clinical Data Platform</h1>
+          <p>De-identified Research Console &middot; Read-Only Gold DuckDB</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill"><span class="dot live"></span>k &ge; 10 Enforced</span>
+        <span class="status-pill" id="health-pill"><span class="dot" id="health-dot"></span><span id="health-text">Checking API…</span></span>
+        <a class="btn-header" href="/docs" target="_blank" rel="noopener">Swagger /docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="flow-strip" aria-label="Pipeline architecture">
+      <div class="flow-steps">
+        <span class="flow-node">Raw CSVs</span>
+        <span class="flow-arrow">&rarr;</span>
+        <span class="flow-node">Bronze (all_varchar)</span>
+        <span class="flow-arrow">&rarr;</span>
+        <span class="flow-node">Silver (Cleaned + Audited)</span>
+        <span class="flow-arrow">&rarr;</span>
+        <span class="flow-node gold">Gold (HMAC Tokenized)</span>
+        <span class="flow-arrow">&rarr;</span>
+        <span class="flow-node gold">Read-Only API (k &ge; 10)</span>
+      </div>
+      <span class="flow-note">Two-DB isolation: PII stays in <span class="mono">work.duckdb</span></span>
+    </section>
+
+    <section class="card hero">
+      <div class="hero-copy">
+        <div class="eyebrow">Primary Research Cohort</div>
+        <h2>Adult T2D patients who started metformin at age &ge; 18 and had an HbA1c &gt; 5.7% after their first metformin date</h2>
+        <p>Distinct pseudonymized patients with SNOMED <span class="mono">44054006</span>, earliest generic <span class="mono">metformin</span> start at completed age &ge; 18 (computed before any date shifting), and LOINC <span class="mono">4548-4</span> &gt; 5.7% strictly after that first start date.</p>
+      </div>
+      <div class="hero-panel">
+        <div id="hero-count" class="big-count" aria-live="polite">&mdash;</div>
+        <span id="hero-badge" class="badge badge-ok">Loading…</span>
+        <span id="hero-meta" class="hero-meta">/research/t2d-metformin-hba1c</span>
+        <button class="btn-hero" id="hero-refresh" type="button">Re-run Research Query</button>
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Dataset summary metrics">
+      <div class="kpi-card">
+        <div class="kpi-label">De-Identified Patients</div>
+        <div class="kpi-val" id="kpi-patients">&mdash;</div>
+        <div class="kpi-sub">HMAC-SHA256 tokenized</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Source Rows</div>
+        <div class="kpi-val" id="kpi-source">&mdash;</div>
+        <div class="kpi-sub">Across 4 clinical CSVs</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Rows Audited Out</div>
+        <div class="kpi-val" id="kpi-audited">&mdash;</div>
+        <div class="kpi-sub">Rejected + dups + text excl.</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Row Accounting</div>
+        <div class="kpi-val" id="kpi-balanced">&mdash;</div>
+        <div class="kpi-sub">Zero silent drops</div>
+      </div>
+    </section>
+
+    <div class="section-title">
+      <h2>Interactive Count Query Explorer</h2>
+      <span>Counts only &middot; Press Enter to run &middot; HTTP 403 below k = 10</span>
+    </div>
+
+    <section class="grid-3">
+      <div class="card">
+        <h3>Condition Count</h3>
+        <p class="card-sub">By SNOMED code (<span class="mono">/count/condition</span>)</p>
+        <label for="cond-input">SNOMED Code</label>
+        <div class="input-row">
+          <input id="cond-input" type="text" value="44054006" placeholder="e.g. 44054006" autocomplete="off" />
+          <button class="btn-primary" id="cond-btn" type="button">Query</button>
+        </div>
+        <div class="presets">
+          <button class="btn-chip" type="button" data-target="cond" data-val="44054006">Diabetes (44054006)</button>
+          <button class="btn-chip warn" type="button" data-target="cond" data-val="DOES-NOT-EXIST">Test 403</button>
+        </div>
+        <div id="cond-result" class="result-box" aria-live="polite">
+          <span>Click Query or press Enter to run.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Medication Count</h3>
+        <p class="card-sub">By generic ingredient (<span class="mono">/count/medication</span>)</p>
+        <label for="med-input">Generic Drug Name</label>
+        <div class="input-row">
+          <input id="med-input" type="text" value="metformin" placeholder="e.g. metformin" autocomplete="off" />
+          <button class="btn-primary" id="med-btn" type="button">Query</button>
+        </div>
+        <div class="presets">
+          <button class="btn-chip" type="button" data-target="med" data-val="metformin">metformin</button>
+          <button class="btn-chip warn" type="button" data-target="med" data-val="unknown-drug-xyz">Test 403</button>
+        </div>
+        <div id="med-result" class="result-box" aria-live="polite">
+          <span>Click Query or press Enter to run.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Lab Result Count</h3>
+        <p class="card-sub">By LOINC code &amp; threshold (<span class="mono">/count/lab</span>)</p>
+        <div class="input-row">
+          <div style="flex: 1.4;">
+            <label for="lab-code">LOINC Code</label>
+            <input id="lab-code" type="text" value="4548-4" placeholder="4548-4" autocomplete="off" />
+          </div>
+          <div style="flex: 1;">
+            <label for="lab-gt">Value &gt;</label>
+            <input id="lab-gt" type="number" step="0.1" value="5.7" placeholder="5.7" />
+          </div>
+        </div>
+        <div class="presets">
+          <button class="btn-chip" type="button" id="lab-preset-hba1c">HbA1c &gt; 5.7%</button>
+          <button class="btn-chip warn" type="button" id="lab-preset-403">Test 403 (&gt; 99)</button>
+          <button class="btn-primary" id="lab-btn" type="button" style="margin-left:auto; padding:6px 12px;">Query</button>
+        </div>
+        <div id="lab-result" class="result-box" aria-live="polite">
+          <span>Click Query or press Enter to run.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="split-2">
+      <div class="card">
+        <h3>Strict Row Accounting</h3>
+        <p class="card-sub"><span class="mono">source = silver + rejected + duplicates + excluded_text</span></p>
+        <div class="bar-legend">
+          <span class="legend-item"><span class="swatch seg-silver"></span>Silver kept</span>
+          <span class="legend-item"><span class="swatch seg-text"></span>Text excluded</span>
+          <span class="legend-item"><span class="swatch seg-rejected"></span>Rejected</span>
+          <span class="legend-item"><span class="swatch seg-dup"></span>Duplicates</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File &amp; Breakdown</th>
+                <th class="num">Source</th>
+                <th class="num">Silver</th>
+                <th class="num">Rejected</th>
+                <th class="num">Dups</th>
+                <th class="num">Text Excl.</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="accounting-body">
+              <tr><td colspan="7"><span class="skeleton" style="width: 60%;"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display: grid; gap: 16px; align-content: start;">
+        <div class="card">
+          <h3>Transformation Log</h3>
+          <p class="card-sub">Cleaning rules applied in Silver (no PII or raw lines)</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Rule</th>
+                  <th class="num">Rows</th>
+                </tr>
+              </thead>
+              <tbody id="transform-body">
+                <tr><td colspan="3"><span class="skeleton" style="width: 70%;"></span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Session Query History</h3>
+          <p class="card-sub">Last 5 queries executed (no PII or suppressed counts)</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Endpoint</th>
+                  <th>Status</th>
+                  <th class="num">Time</th>
+                </tr>
+              </thead>
+              <tbody id="history-body">
+                <tr><td colspan="3" style="color: var(--muted);">Run any query to log it here.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Counts only &middot; Zero names, SSNs, addresses, birth dates, or original IDs in <span class="mono">gold.duckdb</span> or API responses &middot; Counts &lt; 10 return HTTP 403.
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src=/static/app.js defer></script>
+</body>
+</html>

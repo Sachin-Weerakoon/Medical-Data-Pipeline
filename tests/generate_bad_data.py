@@ -143,6 +143,47 @@ def generate_synthetic_dataset(target_dir: Path) -> dict[str, object]:
         "2021-05-01", "SYNTH-VALID-003", "ENC-TXT", "9999-9", "Smoking Status", "Never smoker", "", "text",
     ])
 
+    # Conflicting duplicate patient ID (two rows, different birthdates -> both rejected)
+    sentinel_ids.append("SYNTH-CONFLICT-001")
+    sentinel_names.extend(["ConflictFirstA", "ConflictLastA", "ConflictFirstB", "ConflictLastB"])
+    patients.append([
+        "SYNTH-CONFLICT-001", "1970-01-01", "", "999-22-0001", "S221", "P221",
+        "Mx.", "ConflictFirstA", "ConflictLastA", "1 Conflict St", "Boston", "MA", "02101", "42.3", "-71.0",
+    ])
+    patients.append([
+        "SYNTH-CONFLICT-001", "1975-06-15", "", "999-22-0002", "S222", "P222",
+        "Mx.", "ConflictFirstB", "ConflictLastB", "2 Conflict St", "Boston", "MA", "02101", "42.3", "-71.0",
+    ])
+
+    # Future START date (rejected as future_date)
+    conditions.append([
+        "2099-01-01", "", "SYNTH-VALID-001", "ENC-FUTURE", "123456", "Future Condition",
+    ])
+
+    # Date before birth (rejected as date_before_birth)
+    conditions.append([
+        "1950-01-01", "", "SYNTH-VALID-001", "ENC-BEFORE-BIRTH", "123457", "Before Birth Condition",
+    ])
+
+    # Invalid STOP before START (cleared to NULL, row retained in Silver)
+    conditions.append([
+        "2020-01-10", "2019-01-10", "SYNTH-VALID-002", "ENC-BAD-STOP", "123458", "Bad Stop Condition",
+    ])
+
+    # Recoverable unit conversions/synonyms: 10834-0 g/dL -> g/L (x10), 6768-6 [iU]/L -> U/L
+    observations.append([
+        "2021-06-01", "SYNTH-VALID-001", "ENC-GLOB-1", "10834-0", "Globulin", "30.0", "g/L", "numeric",
+    ])
+    observations.append([
+        "2021-06-02", "SYNTH-VALID-001", "ENC-GLOB-2", "10834-0", "Globulin", "3.2", "g/dL", "numeric",
+    ])
+    observations.append([
+        "2021-06-01", "SYNTH-VALID-001", "ENC-ALP-1", "6768-6", "ALP", "70.0", "U/L", "numeric",
+    ])
+    observations.append([
+        "2021-06-02", "SYNTH-VALID-001", "ENC-ALP-2", "6768-6", "ALP", "75.0", "[iU]/L", "numeric",
+    ])
+
     _write_csv(target_dir / "patients.csv", PATIENT_HEADERS, patients)
     _write_csv(target_dir / "conditions.csv", CONDITION_HEADERS, conditions)
     _write_csv(target_dir / "medications.csv", MEDICATION_HEADERS, medications)
