@@ -15,7 +15,10 @@ output/
 *.duckdb.wal
 *.zip
 *.tar.gz
-tests/
-scripts/
+tests/*
+!tests/generate_bad_data.py
+scripts/*
+!scripts/build_demo_db.py
+!scripts/entrypoint.py
 .idea
 .vscode
