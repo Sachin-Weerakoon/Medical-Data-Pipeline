@@ -7,10 +7,12 @@ from pathlib import Path
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse
 
 from src import queries
 
 DEFAULT_GOLD_DB = Path(os.environ.get("GOLD_DB_PATH", "gold.duckdb"))
+STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
 
 
 def create_app(gold_db_path: Path | None = None) -> FastAPI:
@@ -44,9 +46,58 @@ def create_app(gold_db_path: Path | None = None) -> FastAPI:
             conn.close()
         return {"count": count}
 
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard() -> HTMLResponse:
+        """Serve the zero-dependency clinical research query dashboard."""
+        if not STATIC_INDEX.is_file():
+            raise HTTPException(status_code=404, detail="Dashboard UI not found.")
+        return HTMLResponse(STATIC_INDEX.read_text(encoding="utf-8"))
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/meta/summary")
+    def meta_summary() -> dict[str, object]:
+        """Return aggregate-only row accounting and transformation log (zero PII)."""
+        conn = _open_gold_readonly()
+        try:
+            acct_rows = conn.execute(
+                """
+                SELECT source_file, source_rows, silver_rows, rejected_rows,
+                       duplicate_rows, excluded_text_rows, balanced
+                FROM file_accounting
+                ORDER BY source_file
+                """
+            ).fetchall()
+            log_rows = conn.execute(
+                """
+                SELECT file, rule, rows_affected
+                FROM transformation_log
+                ORDER BY file, rule
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+
+        return {
+            "accounting": [
+                {
+                    "source_file": r[0],
+                    "source_rows": int(r[1]),
+                    "silver_rows": int(r[2]),
+                    "rejected_rows": int(r[3]),
+                    "duplicate_rows": int(r[4]),
+                    "excluded_text_rows": int(r[5]),
+                    "balanced": bool(r[6]),
+                }
+                for r in acct_rows
+            ],
+            "transformation_log": [
+                {"file": r[0], "rule": r[1], "rows_affected": int(r[2])}
+                for r in log_rows
+            ],
+        }
 
     @app.get("/research/t2d-metformin-hba1c")
     def research_t2d_metformin_hba1c() -> dict[str, int]:

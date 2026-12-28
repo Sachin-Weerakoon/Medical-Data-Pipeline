@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini Clinical Data Platform — Research Console</title>
+  <style>
+    :root {
+      --bg: #f4f7fa;
+      --surface: #ffffff;
+      --navy: #0f2942;
+      --teal: #0d9488;
+      --teal-dark: #0f766e;
+      --teal-soft: #ccfbf1;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --green: #059669;
+      --green-soft: #d1fae5;
+      --amber: #b45309;
+      --amber-soft: #fef3c7;
+      --red: #b91c1c;
+      --red-soft: #fee2e2;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 41, 66, 0.06), 0 4px 12px rgba(15, 41, 66, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background: var(--navy);
+      color: #ffffff;
+      padding: 16px 24px;
+      box-shadow: 0 2px 10px rgba(15, 41, 66, 0.16);
+    }
+
+    .header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--teal);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.5px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .pill-nav {
+      background: rgba(255, 255, 255, 0.12);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+
+    .btn-link {
+      color: #ffffff;
+      text-decoration: none;
+      background: var(--teal);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: background 0.15s ease;
+    }
+
+    .btn-link:hover { background: var(--teal-dark); }
+
+    main {
+      max-width: 1120px;
+      margin: 24px auto 48px;
+      padding: 0 24px;
+      display: grid;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+    }
+
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      border-left: 4px solid var(--teal);
+    }
+
+    .hero-copy { max-width: 660px; }
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--teal-dark);
+      margin-bottom: 6px;
+    }
+
+    .hero h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      color: var(--navy);
+      line-height: 1.3;
+    }
+
+    .hero p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .hero-result {
+      min-width: 210px;
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .big-count {
+      font-size: 46px;
+      line-height: 1;
+      font-weight: 800;
+      color: var(--navy);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .big-count.suppressed {
+      font-size: 16px;
+      color: var(--amber);
+      background: var(--amber-soft);
+      padding: 8px 12px;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 900px) {
+      .grid-3 { grid-template-columns: 1fr; }
+      .hero-result { align-items: flex-start; text-align: left; }
+    }
+
+    .card h3 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      color: var(--navy);
+    }
+
+    .card-sub {
+      margin: 0 0 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    input[type="text"],
+    input[type="number"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    input:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15);
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      transition: background 0.15s ease, transform 0.05s ease;
+    }
+
+    button:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: var(--navy);
+      color: #ffffff;
+      white-space: nowrap;
+    }
+
+    .btn-primary:hover { background: #163a5c; }
+
+    .btn-ghost {
+      background: #f1f5f9;
+      color: var(--navy);
+      padding: 4px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+    }
+
+    .btn-ghost:hover { background: #e2e8f0; }
+
+    .presets {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .result-box {
+      min-height: 54px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .result-box.ok {
+      background: var(--green-soft);
+      border-color: #6ee7b7;
+      color: #065f46;
+    }
+
+    .result-box.suppressed {
+      background: var(--amber-soft);
+      border-color: #fcd34d;
+      color: var(--amber);
+    }
+
+    .result-box.error {
+      background: var(--red-soft);
+      border-color: #fca5a5;
+      color: var(--red);
+    }
+
+    .result-num {
+      font-size: 20px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .badge-ok { background: #a7f3d0; color: #065f46; }
+    .badge-warn { background: #fde68a; color: #92400e; }
+    .badge-err { background: #fecaca; color: #991b1b; }
+
+    .split-2 {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 900px) {
+      .split-2 { grid-template-columns: 1fr; }
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: #f8fafc;
+    }
+
+    td.num, th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-bottom: 24px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon">CP</div>
+        <div>
+          <h1>Mini Clinical Data Platform</h1>
+          <p>De-identified Research Console · Read-Only Gold DuckDB</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="pill pill-nav">k-Anonymity &ge; 10 Enforced</span>
+        <span class="pill pill-nav" id="health-pill">Checking API…</span>
+        <a class="btn-link" href="/docs" target="_blank" rel="noopener">Swagger /docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card hero">
+      <div class="hero-copy">
+        <div class="eyebrow">Primary Research Question</div>
+        <h2>Adult T2D patients who started metformin at age &ge; 18 and had an HbA1c &gt; 5.7% after their first metformin date</h2>
+        <p>Counts distinct pseudonymized patients with SNOMED <span class="mono">44054006</span>, earliest generic <span class="mono">metformin</span> start at completed age &ge; 18 (calculated before any date shifting), and LOINC <span class="mono">4548-4</span> &gt; 5.7% strictly after that first start date.</p>
+      </div>
+      <div class="hero-result">
+        <div id="hero-count" class="big-count">—</div>
+        <span id="hero-badge" class="badge badge-ok">Loading…</span>
+        <button class="btn-primary" id="hero-refresh" type="button">Run Research Query</button>
+      </div>
+    </section>
+
+    <section class="grid-3">
+      <div class="card">
+        <h3>Condition Count</h3>
+        <p class="card-sub">Distinct patients by SNOMED code (<span class="mono">/count/condition</span>)</p>
+        <label for="cond-input">SNOMED Code</label>
+        <div class="input-row">
+          <input id="cond-input" type="text" value="44054006" placeholder="e.g. 44054006" />
+          <button class="btn-primary" id="cond-btn" type="button">Query</button>
+        </div>
+        <div class="presets">
+          <button class="btn-ghost" type="button" data-target="cond" data-val="44054006">44054006 (Diabetes)</button>
+          <button class="btn-ghost" type="button" data-target="cond" data-val="DOES-NOT-EXIST">Test 403 Suppressed</button>
+        </div>
+        <div id="cond-result" class="result-box">Click Query to run.</div>
+      </div>
+
+      <div class="card">
+        <h3>Medication Count</h3>
+        <p class="card-sub">Distinct patients by generic ingredient (<span class="mono">/count/medication</span>)</p>
+        <label for="med-input">Generic Drug Name</label>
+        <div class="input-row">
+          <input id="med-input" type="text" value="metformin" placeholder="e.g. metformin" />
+          <button class="btn-primary" id="med-btn" type="button">Query</button>
+        </div>
+        <div class="presets">
+          <button class="btn-ghost" type="button" data-target="med" data-val="metformin">metformin</button>
+          <button class="btn-ghost" type="button" data-target="med" data-val="unknown-drug-xyz">Test 403 Suppressed</button>
+        </div>
+        <div id="med-result" class="result-box">Click Query to run.</div>
+      </div>
+
+      <div class="card">
+        <h3>Lab Result Count</h3>
+        <p class="card-sub">Distinct patients by LOINC code &amp; threshold (<span class="mono">/count/lab</span>)</p>
+        <div class="input-row">
+          <div style="flex: 1.4;">
+            <label for="lab-code">LOINC Code</label>
+            <input id="lab-code" type="text" value="4548-4" placeholder="4548-4" />
+          </div>
+          <div style="flex: 1;">
+            <label for="lab-gt">Value &gt;</label>
+            <input id="lab-gt" type="number" step="0.1" value="5.7" placeholder="5.7" />
+          </div>
+        </div>
+        <div class="presets">
+          <button class="btn-ghost" type="button" id="lab-preset-hba1c">HbA1c &gt; 5.7%</button>
+          <button class="btn-ghost" type="button" id="lab-preset-403">HbA1c &gt; 99 (403)</button>
+          <button class="btn-primary" id="lab-btn" type="button" style="margin-left:auto;">Query</button>
+        </div>
+        <div id="lab-result" class="result-box">Click Query to run.</div>
+      </div>
+    </section>
+
+    <section class="split-2">
+      <div class="card">
+        <h3>Strict Row Accounting</h3>
+        <p class="card-sub"><span class="mono">source = silver + rejected + duplicates + excluded_text</span> (aggregates only)</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th class="num">Source</th>
+                <th class="num">Silver</th>
+                <th class="num">Rejected</th>
+                <th class="num">Dups</th>
+                <th class="num">Text Excl.</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="accounting-body">
+              <tr><td colspan="7" style="color: var(--muted);">Loading accounting summary…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Transformation Log</h3>
+        <p class="card-sub">Cleaning rules applied in Silver (no PII or raw lines)</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Rule</th>
+                <th class="num">Rows</th>
+              </tr>
+            </thead>
+            <tbody id="transform-body">
+              <tr><td colspan="3" style="color: var(--muted);">Loading transformation log…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Counts only · Zero patient names, SSNs, addresses, birth dates, or original IDs in <span class="mono">gold.duckdb</span> or API responses · Counts &lt; 10 return HTTP 403.
+  </footer>
+
+  <script>
+    const fmt = (n) => Number(n).toLocaleString();
+
+    function renderBox(el, state, primary, badgeText) {
+      el.className = "result-box " + state;
+      el.innerHTML = "";
+      const left = document.createElement("span");
+      left.className = state === "ok" ? "result-num" : "";
+      left.textContent = primary;
+      const badge = document.createElement("span");
+      badge.className = "badge " + (state === "ok" ? "badge-ok" : state === "suppressed" ? "badge-warn" : "badge-err");
+      badge.textContent = badgeText;
+      el.appendChild(left);
+      el.appendChild(badge);
+    }
+
+    async function queryCount(url, el) {
+      renderBox(el, "", "Running…", "Querying");
+      try {
+        const res = await fetch(url);
+        if (res.status === 403) {
+          renderBox(el, "suppressed", "Suppressed (fewer than 10 patients)", "HTTP 403");
+          return;
+        }
+        if (!res.ok) {
+          renderBox(el, "error", "Query failed", "HTTP " + res.status);
+          return;
+        }
+        const data = await res.json();
+        renderBox(el, "ok", fmt(data.count) + " patients", "HTTP 200");
+      } catch {
+        renderBox(el, "error", "Network error", "Offline");
+      }
+    }
+
+    async function loadHero() {
+      const countEl = document.getElementById("hero-count");
+      const badgeEl = document.getElementById("hero-badge");
+      countEl.className = "big-count";
+      countEl.textContent = "…";
+      badgeEl.className = "badge badge-ok";
+      badgeEl.textContent = "Querying…";
+      try {
+        const res = await fetch("/research/t2d-metformin-hba1c");
+        if (res.status === 403) {
+          countEl.className = "big-count suppressed";
+          countEl.textContent = "Suppressed (< 10 patients)";
+          badgeEl.className = "badge badge-warn";
+          badgeEl.textContent = "HTTP 403";
+          return;
+        }
+        if (!res.ok) {
+          countEl.className = "big-count suppressed";
+          countEl.textContent = "Unavailable";
+          badgeEl.className = "badge badge-err";
+          badgeEl.textContent = "HTTP " + res.status;
+          return;
+        }
+        const data = await res.json();
+        countEl.textContent = fmt(data.count);
+        badgeEl.textContent = "HTTP 200 · Verified Count";
+      } catch {
+        countEl.className = "big-count suppressed";
+        countEl.textContent = "API Offline";
+        badgeEl.className = "badge badge-err";
+        badgeEl.textContent = "Error";
+      }
+    }
+
+    async function loadHealth() {
+      const pill = document.getElementById("health-pill");
+      try {
+        const res = await fetch("/health");
+        if (res.ok) {
+          pill.textContent = "API Online";
+          pill.style.background = "rgba(16, 185, 129, 0.25)";
+          pill.style.borderColor = "rgba(110, 231, 183, 0.45)";
+        } else {
+          pill.textContent = "API Degraded";
+        }
+      } catch {
+        pill.textContent = "API Offline";
+      }
+    }
+
+    async function loadMeta() {
+      const acctBody = document.getElementById("accounting-body");
+      const transBody = document.getElementById("transform-body");
+      try {
+        const res = await fetch("/meta/summary");
+        if (!res.ok) throw new Error("meta error");
+        const data = await res.json();
+
+        acctBody.innerHTML = "";
+        for (const r of data.accounting) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td class="mono">${r.source_file}</td>
+            <td class="num">${fmt(r.source_rows)}</td>
+            <td class="num">${fmt(r.silver_rows)}</td>
+            <td class="num">${fmt(r.rejected_rows)}</td>
+            <td class="num">${fmt(r.duplicate_rows)}</td>
+            <td class="num">${fmt(r.excluded_text_rows)}</td>
+            <td><span class="badge ${r.balanced ? "badge-ok" : "badge-err"}">${r.balanced ? "Balanced" : "Mismatch"}</span></td>
+          `;
+          acctBody.appendChild(tr);
+        }
+
+        transBody.innerHTML = "";
+        if (!data.transformation_log.length) {
+          transBody.innerHTML = '<tr><td colspan="3" style="color: var(--muted);">No cleaning rules triggered.</td></tr>';
+        } else {
+          for (const t of data.transformation_log) {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td class="mono">${t.file}</td>
+              <td class="mono">${t.rule}</td>
+              <td class="num">${fmt(t.rows_affected)}</td>
+            `;
+            transBody.appendChild(tr);
+          }
+        }
+      } catch {
+        acctBody.innerHTML = '<tr><td colspan="7" style="color: var(--muted);">Run pipeline to generate gold.duckdb summary.</td></tr>';
+        transBody.innerHTML = '<tr><td colspan="3" style="color: var(--muted);">No summary available.</td></tr>';
+      }
+    }
+
+    document.getElementById("hero-refresh").addEventListener("click", loadHero);
+
+    document.getElementById("cond-btn").addEventListener("click", () => {
+      const code = document.getElementById("cond-input").value.trim();
+      queryCount("/count/condition?code=" + encodeURIComponent(code), document.getElementById("cond-result"));
+    });
+
+    document.getElementById("med-btn").addEventListener("click", () => {
+      const drug = document.getElementById("med-input").value.trim();
+      queryCount("/count/medication?drug=" + encodeURIComponent(drug), document.getElementById("med-result"));
+    });
+
+    document.getElementById("lab-btn").addEventListener("click", () => {
+      const code = document.getElementById("lab-code").value.trim();
+      const gt = document.getElementById("lab-gt").value.trim();
+      const qs = new URLSearchParams({ code });
+      if (gt !== "") qs.set("gt", gt);
+      queryCount("/count/lab?" + qs.toString(), document.getElementById("lab-result"));
+    });
+
+    document.querySelectorAll("[data-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.getAttribute("data-target");
+        const val = btn.getAttribute("data-val");
+        if (target === "cond") {
+          document.getElementById("cond-input").value = val;
+          document.getElementById("cond-btn").click();
+        } else if (target === "med") {
+          document.getElementById("med-input").value = val;
+          document.getElementById("med-btn").click();
+        }
+      });
+    });
+
+    document.getElementById("lab-preset-hba1c").addEventListener("click", () => {
+      document.getElementById("lab-code").value = "4548-4";
+      document.getElementById("lab-gt").value = "5.7";
+      document.getElementById("lab-btn").click();
+    });
+
+    document.getElementById("lab-preset-403").addEventListener("click", () => {
+      document.getElementById("lab-code").value = "4548-4";
+      document.getElementById("lab-gt").value = "99";
+      document.getElementById("lab-btn").click();
+    });
+
+    // Initial load
+    loadHealth();
+    loadHero();
+    loadMeta();
+  </script>
+</body>
+</html>

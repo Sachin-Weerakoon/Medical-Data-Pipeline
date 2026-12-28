@@ -282,3 +282,26 @@ def test_json_report_export_is_aggregate_only(tmp_path: Path) -> None:
         assert sid not in raw_text
     for sname in meta["sentinel_names"]:
         assert sname not in raw_text
+
+
+def test_dashboard_and_meta_summary_endpoints(synth_env) -> None:
+    """Dashboard HTML renders cleanly and /meta/summary returns balanced aggregates with zero PII."""
+    app = create_app(synth_env["gold_db"])
+    client = TestClient(app)
+
+    r_html = client.get("/")
+    assert r_html.status_code == 200
+    assert "text/html" in r_html.headers.get("content-type", "")
+    assert "Mini Clinical Data Platform" in r_html.text
+
+    r_meta = client.get("/meta/summary")
+    assert r_meta.status_code == 200
+    payload = r_meta.json()
+    assert len(payload["accounting"]) == 4
+    assert all(row["balanced"] for row in payload["accounting"])
+
+    meta_text = json.dumps(payload)
+    for sid in synth_env["meta"]["sentinel_ids"]:
+        assert sid not in meta_text
+    for sname in synth_env["meta"]["sentinel_names"]:
+        assert sname not in meta_text

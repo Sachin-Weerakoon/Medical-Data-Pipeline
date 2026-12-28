@@ -57,7 +57,8 @@ Opens **only** `gold.duckdb` in `read_only=True` mode:
 uvicorn src.api:app --reload
 ```
 
-Interactive docs: `http://127.0.0.1:8000/docs`
+- Research Console Dashboard: `http://127.0.0.1:8000/`
+- Interactive Swagger docs: `http://127.0.0.1:8000/docs`
 
 Endpoints (all return HTTP `403` with no number when matching count `< 10`):
 - `GET /health`
