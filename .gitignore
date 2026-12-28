@@ -6,6 +6,7 @@
 *.tar.gz
 run_manifest.json
 hf_static_demo/
+hf_static_real/
 data/
 output/
 
